@@ -7,7 +7,7 @@ import {
   type BashCommandAnalysis,
   type EffectiveCommand,
 } from "./bash.ts";
-import { HOME } from "./constants.ts";
+import { CONFIG_DIR_NAME, HOME } from "./constants.ts";
 import {
   isProfileOrAuthorizedKeysPath,
   isSafetyControlPath,
@@ -99,6 +99,7 @@ const SYSTEM_ROOTS: ReadonlyArray<string> = [
   "/sbin",
   "/sys",
   "/System",
+  "/Users",
   "/usr",
   "/var",
 ];
@@ -256,6 +257,7 @@ function segmentHardDeny(
   if (!name) return undefined;
   const args = command.args;
   const lowerArgs = args.map((arg) => arg.toLowerCase());
+  const raw = segment.raw.toLowerCase();
 
   if (
     ["curl", "wget"].includes(name) &&
@@ -327,7 +329,9 @@ function segmentHardDeny(
   }
 
   if (name === "find" && lowerArgs.includes("-delete")) {
-    const root = shellPathTokenToPath(args[0] ?? "", cwd);
+    let rootIndex = 0;
+    while (["-H", "-L", "-P"].includes(args[rootIndex] ?? "")) rootIndex++;
+    const root = shellPathTokenToPath(args[rootIndex] ?? "", cwd);
     const policyRoot = root ? (resolvePathForPolicy(root) ?? root) : undefined;
     const policyHome = resolvePathForPolicy(HOME) ?? HOME;
     if (
@@ -372,9 +376,10 @@ function segmentHardDeny(
       "sd",
       "sed",
     ].includes(name) &&
-    /\.pi\/automode|\.pi\/extensions|pi-automode|auto-mode\.json/i.test(
-      segment.raw,
-    )
+    (raw.includes(`${CONFIG_DIR_NAME}/automode`) ||
+      raw.includes(`${CONFIG_DIR_NAME}/extensions`) ||
+      raw.includes("pi-automode") ||
+      raw.includes("auto-mode.json"))
   ) {
     return "auto-mode or permission safety-control modification is hard-denied";
   }

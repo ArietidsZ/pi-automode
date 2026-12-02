@@ -49,6 +49,12 @@ pi -e ./extensions/auto-mode.ts
 
 `/auto-mode` is an alias.
 
+## Custom agent directory
+
+Pi-automode stores its global configuration at `extensions/pi-automode/config.json` inside Pi's agent directory. The default is `~/.pi/agent`; `PI_CODING_AGENT_DIR` changes it. If you already use this variable, move your existing configuration from the default directory to the custom directory.
+
+Relative `PI_CODING_AGENT_DIR` paths are resolved against the process working directory. Use an absolute path to avoid ambiguity.
+
 ## Agent diagnostics
 
 The package registers one model-callable, read-only tool:
@@ -131,7 +137,10 @@ Pi AI requests schema-constrained sampling with `strict: "prefer"`. Supported pr
 
 Both stages receive the complete current tool input in a dedicated message. Transcript truncation cannot remove action content. If the exact input cannot fit in the classifier context, auto mode blocks the call.
 
-Both stages use a classifier-specific session key. They request short cache retention from providers that support it. A missing model, provider failure, or invalid response blocks the action.
+Both stages use a classifier-specific session key. They request short cache retention from providers that support it. Invalid output blocks the action after the existing output retries, where applicable.
+
+Set `autoMode.classifierFallbackModels` to try an ordered list of replacement models after model resolution, authentication, or request failures. Each action starts with the primary model. Cancellation and valid decisions never trigger fallback. Without a fallback list, infrastructure failures block the action as before. See [Configuration](docs/configuration.md) for the failure conditions and timeout behavior.
+
 Pi-automode parses Bash structure with `unbash` before permission and deterministic hard-deny checks. The analysis includes nested commands and literal shell-wrapper scripts. A Bash parse error blocks the action.
 
 ## Examples

@@ -6,6 +6,20 @@ All notable changes to this project are documented in this file.
 
 ## New features
 
+- **Classifier fallback models** — Configure `classifierFallbackModels` to try models in order after infrastructure failures. Each action starts with the primary model. Valid decisions, invalid output, and user cancellation do not trigger fallback. Status and local logs report model attempts. (#83)
+
+## [1.18.0] - 2026-11-11
+
+## Bug fixes
+
+- **System-wide delete checks** — Block recursive deletion of `/Users` and its subdirectories. Check the search root after `find -H`, `-L`, or `-P` before `-delete`.
+- **Codex classifier shutdown** — Codex classifier requests no longer keep session WebSockets. This lets `pi -p` exit after classification. These requests no longer reuse the prompt cache. (#60)
+- **Custom agent directory** — Respect `PI_CODING_AGENT_DIR` for global configuration, migration, in-memory logs, and safety-control path checks. Thanks for the contribution, @Susensio! (#41)
+
+## [1.17.0] - 2026-09-22
+
+## New features
+
 - **Schema-constrained classifier decisions** — Return detailed-stage decisions through an internal `classifier_decision` tool call. Supported providers enforce the schema during generation, and pi-automode validates every returned call locally. When strict tool sampling is available, this reduces fail-closed blocks caused by malformed or contract-invalid decision JSON. (#50)
 - **[Permission recipes](docs/permission-recipes.md)** — Add safe, composable examples for Bash permissions, working-directory changes, command chains, redirects, and classifier guidance. Thanks to @georgesleen for the impulse! (#46)
 
@@ -80,7 +94,9 @@ All notable changes to this project are documented in this file.
 - **Project config trust gate** — Ignore `.pi/automode.local.json` and `.pi/automode.json` until Pi trusts the project. Apply the trust gate during startup and config reloads. (#16)
 - **In-memory observability logs** — Write logs to an extension-owned directory (`~/.pi/agent/extensions/pi-automode/logs/`) instead of the launching project directory. Thanks, @HerbertGao! (#13)
 
-[Unreleased]: https://github.com/czottmann/pi-automode/compare/v1.16.0...HEAD
+[Unreleased]: https://github.com/czottmann/pi-automode/compare/v1.18.0...HEAD
+[1.18.0]: https://github.com/czottmann/pi-automode/compare/v1.17.0...v1.18.0
+[1.17.0]: https://github.com/czottmann/pi-automode/compare/v1.16.0...v1.17.0
 [1.16.0]: https://github.com/czottmann/pi-automode/compare/v1.15.0...v1.16.0
 [1.15.0]: https://github.com/czottmann/pi-automode/compare/v1.14.0...v1.15.0
 [1.14.0]: https://github.com/czottmann/pi-automode/compare/v1.13.0...v1.14.0

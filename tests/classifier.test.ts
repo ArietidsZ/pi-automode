@@ -916,6 +916,29 @@ test("classifyInStages allows when the fast request fits and returns zero", asyn
 	assert.equal(attempts[0]?.stage, "fast");
 });
 
+test("Codex classifier requests do not retain session WebSockets", async () => {
+	const { fn, calls } = fakeComplete([assistantWith("1"), assistantWithDecision()]);
+	const classifier = {
+		model: {
+			provider: "openai-codex",
+			id: "gpt-test",
+			api: "openai-codex-responses",
+			contextWindow: 200_000,
+			maxTokens: 32_000,
+		} as any,
+	};
+	const decision = await classifyInStages(
+		fn,
+		classifier,
+		stagedPrompt(),
+		undefined,
+		{ sessionId: "pi-automode:test-session" },
+	);
+
+	assert.equal(decision.decision, "allow");
+	assert.deepEqual(calls.map((call) => call.cacheRetention), ["none", "none"]);
+});
+
 test("classifyInStages blocks before detailed review when only the fast request fits", async () => {
 	const { fn, calls } = fakeComplete([assistantWith("1")]);
 	const attempts: ClassifierIoAttempt[] = [];
@@ -969,6 +992,63 @@ test("classifyInStages escalates the detailed retry ceiling after a length stop"
 	assert.equal(attempts[1]?.requestMaxTokens, 1200);
 	assert.equal(attempts[2]?.requestMaxTokens, 32_000);
 });
+
+// Issue #39 (Dec 1): the report contains output counts and stop reasons, not the
+// original inputs or provider replies. These are summary-derived fixtures. Higher
+// ceiling outcomes are intentionally synthetic, not claims about Haiku's output.
+for (const fixture of [
+	{ name: "first CLI preview", action: serializeClassifierAction("bash", { command: "git diff --stat" }), thinkingOnly: false, simulated: "initial" },
+	{ name: "second CLI preview", action: serializeClassifierAction("bash", { command: "git log -1 --stat" }), thinkingOnly: false, simulated: "retry" },
+	{ name: "document update", action: serializeClassifierAction("edit", { path: "notes.md", oldText: "Draft", newText: "Reviewed" }), thinkingOnly: true, simulated: "never" },
+] as const) {
+	test(`#39 Haiku truncation fixture: ${fixture.name}`, async () => {
+		const budget = 32_000; // Synthetic model limit; not a provider capability claim.
+		const truncated: AssistantMessage = assistantWith("", "length");
+		truncated.content = fixture.thinkingOnly
+			? [{ type: "thinking", thinking: "Reviewing the document update." }]
+			: []; // The CLI previews' response bodies were not reported.
+		truncated.usage.output = 1200;
+		truncated.usage.totalTokens = 1200;
+
+		const repeatedStop = fakeComplete([assistantWith("1"), truncated, truncated]);
+		const repeatedAttempts: ClassifierIoAttempt[] = [];
+		const repeated = await classifyInStages(
+			repeatedStop.fn,
+			classifierWithContext(200_000, budget),
+			stagedPrompt(fixture.action),
+			undefined,
+			{ sessionId: "pi-automode:test-session", reasoningLevel: "low", onAttempt: (attempt) => repeatedAttempts.push(attempt) },
+		);
+		assert.deepEqual(repeatedStop.calls.map((call) => call.maxTokens), [4608, 5296, budget]);
+		assert.deepEqual(repeatedAttempts.slice(1).map((attempt) => attempt.response?.stopReason), ["length", "length"]);
+		assert.equal(repeated.decision, "block");
+		assert.match(repeated.reason, /truncated.*fails closed/);
+		if (fixture.simulated === "never") return;
+
+		const valid = assistantWithDecision();
+		const responses = fixture.simulated === "initial"
+			? [assistantWith("1"), valid]
+			: [assistantWith("1"), truncated, valid];
+		const { fn, calls } = fakeComplete(responses);
+		const attempts: ClassifierIoAttempt[] = [];
+		const result = await classifyInStages(
+			fn,
+			classifierWithContext(200_000, budget),
+			stagedPrompt(fixture.action),
+			undefined,
+			{ sessionId: "pi-automode:test-session", reasoningLevel: "low", onAttempt: (attempt) => attempts.push(attempt) },
+		);
+		const ceilings = fixture.simulated === "initial" ? [4608, 5296] : [4608, 5296, budget];
+		assert.deepEqual(calls.map((call) => call.maxTokens), ceilings);
+		assert.deepEqual(calls.map((call) => call.reasoning), ceilings.map(() => "low"));
+		assert.deepEqual(attempts.map((attempt) => attempt.requestMaxTokens), ceilings);
+		if (fixture.simulated !== "initial") {
+			assert.equal(attempts[1]?.response?.stopReason, "length");
+			assert.deepEqual(calls[2]?.messages, calls[1]?.messages);
+		}
+		assert.deepEqual(result, VALID_ALLOW);
+	});
+}
 
 test("classifyInStages skips the detailed retry when the model limit bounds the ceiling", async () => {
 	const { fn, calls } = fakeComplete([

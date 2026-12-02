@@ -23,10 +23,10 @@ import {
   DEFAULT_PROTECTED_PATHS,
   DEFAULT_SOFT_DENY,
   MAX_CLASSIFIER_TIMEOUT_MS,
-  PI_GLOBAL_SETTINGS,
-  PI_LEGACY_GLOBAL_SETTINGS,
   PI_PROJECT_LOCAL_SETTINGS,
   PI_PROJECT_SHARED_SETTINGS,
+  piGlobalSettingsPaths,
+  piLegacyGlobalSettingsPath,
 } from "./constants.ts";
 import { parseModelSpec } from "./model.ts";
 import {
@@ -140,8 +140,8 @@ function globalConfigConflict(
 export function prepareGlobalConfig(
   options: PrepareGlobalConfigOptions = {},
 ): GlobalConfigPreparation {
-  const currentPath = options.currentPath ?? PI_GLOBAL_SETTINGS[0];
-  const legacyPath = options.legacyPath ?? PI_LEGACY_GLOBAL_SETTINGS;
+  const currentPath = options.currentPath ?? piGlobalSettingsPaths()[0];
+  const legacyPath = options.legacyPath ?? piLegacyGlobalSettingsPath();
   const currentExists = existsSync(currentPath);
   const legacyExists = existsSync(legacyPath);
   const unlinkFile = options.unlinkFile ?? unlinkSync;
@@ -281,6 +281,7 @@ export function validateSettingsFile(
       const knownAutoMode = new Set([
         "enabled",
         "classifierModel",
+        "classifierFallbackModels",
         "classifierReasoningLevel",
         "classifierTimeoutMs",
         "classifyReadOnlyTools",
@@ -307,6 +308,14 @@ export function validateSettingsFile(
         hasOwn(autoMode, "enabled") && typeof autoMode.enabled !== "boolean"
       ) {
         diagnostics.push(`${source}: autoMode.enabled must be a boolean`);
+      }
+      if (
+        hasOwn(autoMode, "classifierFallbackModels") &&
+        !isValidClassifierFallbackModels(autoMode.classifierFallbackModels)
+      ) {
+        diagnostics.push(
+          `${source}: autoMode.classifierFallbackModels must be an array of provider/model strings`,
+        );
       }
       if (
         hasOwn(autoMode, "classifierModel") &&
@@ -595,6 +604,10 @@ function isValidClassifierModel(value: unknown): value is string {
   return typeof value === "string" && parseModelSpec(value) !== undefined;
 }
 
+function isValidClassifierFallbackModels(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(isValidClassifierModel);
+}
+
 function validTranscriptBudget(value: unknown): value is number {
   return Number.isInteger(value) && Number(value) >= 32;
 }
@@ -620,6 +633,9 @@ function applyAutoModeScalars(
     classifierModel: isValidClassifierModel(settings.classifierModel)
       ? settings.classifierModel
       : base.classifierModel,
+    classifierFallbackModels: isValidClassifierFallbackModels(settings.classifierFallbackModels)
+      ? [...settings.classifierFallbackModels]
+      : base.classifierFallbackModels,
     classifierReasoningLevel: isClassifierReasoningLevel(
         settings.classifierReasoningLevel,
       )
@@ -683,6 +699,7 @@ export function buildEffectiveConfigFromSources(
 ): EffectiveConfig {
   let config: EffectiveConfig = {
     enabled: true,
+    classifierFallbackModels: [],
     classifyReadOnlyTools: DEFAULT_CLASSIFY_READ_ONLY_TOOLS,
     allowInsideWorkingDirectory: DEFAULT_ALLOW_INSIDE_WORKING_DIRECTORY,
     deniedPaths: [...DEFAULT_DENIED_PATHS],
@@ -800,7 +817,7 @@ function ignoredSharedAllowDiagnostics(
 export function loadEffectiveConfigWithDiagnostics(
   cwd: string,
   projectTrusted = false,
-  globalSettingsPath = PI_GLOBAL_SETTINGS[0],
+  globalSettingsPath = piGlobalSettingsPaths()[0],
 ): ConfigLoadResult {
   const inlineSettings: SettingsFile[] = [];
   const diagnostics: string[] = [];
@@ -872,7 +889,7 @@ export function loadEffectiveConfigWithDiagnostics(
 export function loadEffectiveConfig(
   cwd: string,
   projectTrusted = false,
-  globalSettingsPath = PI_GLOBAL_SETTINGS[0],
+  globalSettingsPath = piGlobalSettingsPaths()[0],
 ): EffectiveConfig {
   return loadEffectiveConfigWithDiagnostics(
     cwd,
@@ -902,7 +919,7 @@ function readWritableSettingsFile(path: string): SettingsFile {
 /** Persist the global default classifier model while preserving other settings. */
 export function writeGlobalClassifierModel(
   classifierModel: string,
-  path = PI_GLOBAL_SETTINGS[0],
+  path = piGlobalSettingsPaths()[0],
 ): void {
   const settings = readWritableSettingsFile(path);
   const next: SettingsFile = {
